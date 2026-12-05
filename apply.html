@@ -20,6 +20,12 @@
         <label for="openingId">Role</label>
         <select id="openingId" required></select>
       </div>
+      <div class="field">
+        <label for="cv">CV (PDF, max 5 MB)</label>
+        <input id="cv" type="file" accept="application/pdf,.pdf" />
+        <div class="hint" id="cv-hint">Upload your CV and we'll use AI to fill in your details below. You can change anything.</div>
+        <div id="cv-status"></div>
+      </div>
       <div class="row">
         <div class="field"><label for="name">Full name</label><input id="name" required autocomplete="name" /></div>
         <div class="field"><label for="phone">Mobile</label><input id="phone" type="tel" autocomplete="tel" placeholder="10-digit mobile" /></div>
@@ -32,11 +38,6 @@
       <div class="row">
         <div class="field"><label for="currentSchool">Current school / organisation</label><input id="currentSchool" /></div>
         <div class="field"><label>&nbsp;</label><label style="font-weight:400"><input id="bEd" type="checkbox" /> I have a B.Ed (or equivalent)</label></div>
-      </div>
-
-      <div class="field">
-        <label for="cv">CV (PDF, max 5 MB)</label>
-        <input id="cv" type="file" accept="application/pdf,.pdf" />
       </div>
 
       <div class="field">
@@ -78,6 +79,7 @@
   <script src="data/staff.js"></script>
   <script src="data/candidates.js"></script>
   <script src="app.js"></script>
+  <script src="cv-autofill.js"></script>
   <script src="apply.js"></script>
 </body>
 </html>
