@@ -25,6 +25,84 @@
   $("openingId").addEventListener("change", setTitle);
   setTitle();
 
+  // ---------------- fill in the form from the CV ----------------
+  // Live mode: the server's narrow /api/cv-autofill route (fixed prompt, limits, key stays on the server).
+  // Trial mode: only if this browser has an API key saved in Settings (e.g. a demo); otherwise skipped.
+  const FIELDS = ["name", "email", "phone", "qualification", "currentSchool", "experienceYears", "bEd"];
+  const HIGHLIGHT = "#fff8db";
+  let cvToken = 0, cvReading = false;
+  const cvStatus = (node) => $("cv-status").replaceChildren(...(node ? [node] : []));
+
+  function canAutofill() {
+    return App.api.mode === "live" ? App.api.serverAi : Boolean(App.store.get("apiKey", ""));
+  }
+  if (!canAutofill()) $("cv-hint").textContent = "";
+
+  async function readCv(file) {
+    if (App.api.mode === "live") {
+      const r = await fetch("api/cv-autofill", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cv: await App.toBase64(file) }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Could not read the CV.");
+      return j.fields || {};
+    }
+    const answer = await App.ai({ system: CvAutofill.SYSTEM, prompt: CvAutofill.PROMPT, pdf: await App.toBase64(file), maxTokens: 800 });
+    return CvAutofill.clean(CvAutofill.parse(answer));
+  }
+
+  /** Fill only boxes the applicant hasn't filled; highlight what we filled. */
+  function fill(fields) {
+    let filled = 0;
+    for (const id of FIELDS) {
+      const el = $(id), v = fields[id];
+      if (v === undefined || v === null || v === "") continue;
+      if (id === "bEd") {
+        if (v !== true || el.checked) continue;
+        el.checked = true;
+        el.parentElement.style.background = HIGHLIGHT;
+      } else {
+        const empty = id === "experienceYears" ? el.value === "" || Number(el.value) === 0 : !el.value.trim();
+        if (!empty || (id === "experienceYears" && !v)) continue;
+        el.value = v;
+        el.style.background = HIGHLIGHT;
+      }
+      el.title = "Filled in from your CV. Please check.";
+      filled++;
+    }
+    return filled;
+  }
+  // Once the applicant edits a box, it's theirs: remove the highlight.
+  FIELDS.forEach((id) => $(id).addEventListener(id === "bEd" ? "change" : "input", () => {
+    const el = $(id);
+    (id === "bEd" ? el.parentElement : el).style.background = "";
+    el.removeAttribute("title");
+  }));
+
+  $("cv").addEventListener("change", async () => {
+    const file = $("cv").files[0];
+    const token = ++cvToken;
+    cvStatus(null);
+    if (!file) return;
+    if (!/pdf$/i.test(file.type || file.name)) return cvStatus(App.notice("Please upload your CV as a PDF.", "red"));
+    if (file.size > CvAutofill.MAX_BYTES) return cvStatus(App.notice("Your CV is larger than 5 MB. Please upload a smaller PDF.", "red"));
+    if (!canAutofill()) return;
+
+    cvReading = true;
+    $("submit-btn").disabled = true;
+    cvStatus(App.notice("Reading your CV… (this takes a few seconds)", "blue"));
+    try {
+      const fields = await readCv(file);
+      if (token !== cvToken) return; // a different file was chosen meanwhile
+      const n = fill(fields);
+      cvStatus(n
+        ? App.notice(`We filled in ${n} detail${n > 1 ? "s" : ""} from your CV (highlighted in yellow). Please check each one and correct anything that's wrong.`, "green")
+        : App.notice("We read your CV but had nothing new to fill in. Please check the form yourself.", "blue"));
+    } catch {
+      if (token === cvToken) cvStatus(App.notice("We couldn't read your CV automatically. Please fill in the form yourself. Your CV will still be attached.", "amber"));
+    } finally {
+      if (token === cvToken) { cvReading = false; $("submit-btn").disabled = false; }
+    }
+  });
+
   // ---------------- recording + live transcript ----------------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   let speechWorks = Boolean(SR);
@@ -132,6 +210,7 @@
     const err = (msg) => $("form-error").replaceChildren(App.notice(msg, "red"));
     const v = (id) => $(id).value.trim();
     if (isRecording) return err("Please stop the recording first.");
+    if (cvReading) return err("Please wait a moment: we're still reading your CV.");
     if (!v("name") || !v("email")) return err("Please fill in your name and email.");
     if (!/^\S+@\S+\.\S+$/.test(v("email"))) return err("Please check your email address.");
     const cvFile = $("cv").files[0];
